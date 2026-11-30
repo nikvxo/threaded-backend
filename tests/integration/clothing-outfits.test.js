@@ -118,13 +118,23 @@ describe('protected clothing and outfit endpoints', () => {
       .set('Authorization', `Bearer ${authToken}`)
       .send({ name: '', categoryId })
       .expect(400)
-      .expect({ error: 'Name is required' });
+      .expect(({ body }) => {
+        expect(body.error).toBe('Invalid request body');
+        expect(body.details).toEqual(
+          expect.arrayContaining([expect.objectContaining({ field: 'name' })])
+        );
+      });
 
     await request(app)
       .post('/api/outfits')
       .set('Authorization', `Bearer ${authToken}`)
       .send({ title: '' })
       .expect(400)
-      .expect({ error: 'Title is required' });
+      .expect(({ body }) => {
+        expect(body.error).toBe('Invalid request body');
+        expect(body.details).toEqual(
+          expect.arrayContaining([expect.objectContaining({ field: 'title' })])
+        );
+      });
   });
 });

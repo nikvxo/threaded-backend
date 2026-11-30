@@ -2,6 +2,8 @@
 import express from 'express';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth } from '../middleware/requireAuth.js';
+import { validateBody } from '../middleware/validateBody.js';
+import { createOutfitBodySchema, updateOutfitBodySchema } from '../lib/validationSchemas.js';
 
 const router = express.Router();
 
@@ -63,20 +65,16 @@ router.get('/', async (req, res) => {
 });
 
 // POST /api/outfits
-router.post('/', async (req, res) => {
+router.post('/', validateBody(createOutfitBodySchema), async (req, res) => {
   try {
     const { title, imageUrl, wornOn, itemNames } = req.body;
-
-    if (!title || !title.trim()) {
-      return res.status(400).json({ error: 'Title is required' });
-    }
 
     // Use our helper to get the IDs of the items, creating them if necessary
     const itemConnects = await findOrCreateItems(itemNames || [], req.user.id);
 
     const created = await prisma.outfit.create({
       data: {
-        title: title.trim(),
+        title,
         imageUrl: typeof imageUrl === 'string' ? imageUrl : '',
         wornOn: wornOn ? new Date(wornOn) : new Date(),
         userId: req.user.id,
@@ -97,7 +95,7 @@ router.post('/', async (req, res) => {
 });
 
 // PUT /api/outfits/:id
-router.put('/:id', async (req, res) => {
+router.put('/:id', validateBody(updateOutfitBodySchema), async (req, res) => {
   try {
     const id = Number(req.params.id);
     const { title, imageUrl, wornOn, itemNames } = req.body;
@@ -105,10 +103,6 @@ router.put('/:id', async (req, res) => {
     if (!Number.isInteger(id)) {
       return res.status(400).json({ error: 'Invalid id' });
     }
-    if (!title || !title.trim()) {
-      return res.status(400).json({ error: 'Title is required' });
-    }
-
     // Ensure ownership
     const existing = await prisma.outfit.findFirst({
       where: { id, userId: req.user.id },
@@ -123,7 +117,7 @@ router.put('/:id', async (req, res) => {
     const updated = await prisma.outfit.update({
       where: { id },
       data: {
-        title: title.trim(),
+        title,
         imageUrl: typeof imageUrl === 'string' ? imageUrl : existing.imageUrl,
         wornOn: wornOn ? new Date(wornOn) : existing.wornOn,
         items: {

@@ -119,7 +119,10 @@ describe('Clothing Routes', () => {
       })
       .expect(400);
 
-    expect(res.body.error).toBe('Name is required');
+    expect(res.body.error).toBe('Invalid request body');
+    expect(res.body.details).toEqual(
+      expect.arrayContaining([expect.objectContaining({ field: 'name' })])
+    );
   });
 
   it('should prevent user from deleting another user\'s item', async () => {

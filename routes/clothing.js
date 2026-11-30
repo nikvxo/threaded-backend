@@ -2,6 +2,8 @@
 import express from 'express';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth } from '../middleware/requireAuth.js';
+import { validateBody } from '../middleware/validateBody.js';
+import { createClothingBodySchema, updateClothingBodySchema } from '../lib/validationSchemas.js';
 
 const router = express.Router();
 
@@ -28,16 +30,9 @@ router.get('/', async (req, res) => {
 
 // POST /api/clothing
 // Manually creates a new clothing item
-router.post('/', async (req, res) => {
+router.post('/', validateBody(createClothingBodySchema), async (req, res) => {
   try {
     const { name, imageUrl, categoryId } = req.body;
-
-    if (!name || !name.trim()) {
-      return res.status(400).json({ error: 'Name is required' });
-    }
-    if (!categoryId || !Number.isInteger(categoryId)) {
-      return res.status(400).json({ error: 'A valid categoryId is required' });
-    }
 
     // Optional: Check if category exists
     const categoryExists = await prisma.category.findUnique({ where: { id: categoryId } });
@@ -66,7 +61,7 @@ router.post('/', async (req, res) => {
 
 // PUT /api/clothing/:id
 // Updates a clothing item
-router.put('/:id', async (req, res) => {
+router.put('/:id', validateBody(updateClothingBodySchema), async (req, res) => {
   try {
     const id = Number(req.params.id);
     const { name, imageUrl, categoryId } = req.body;
@@ -84,7 +79,7 @@ router.put('/:id', async (req, res) => {
     }
 
     const dataToUpdate = {};
-    if (name && name.trim()) dataToUpdate.name = name.trim();
+    if (name) dataToUpdate.name = name;
     if (typeof imageUrl === 'string') dataToUpdate.imageUrl = imageUrl;
     if (categoryId && Number.isInteger(categoryId)) {
       // Optional: Check if category exists

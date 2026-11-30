@@ -6,20 +6,15 @@ import { createToken } from '../lib/jwt.js';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { sanitizeUser } from '../lib/sanitize.js'; 
 import { loginLimiter } from '../middleware/rateLimiters.js';
+import { validateBody } from '../middleware/validateBody.js';
+import { loginBodySchema, registerBodySchema } from '../lib/validationSchemas.js';
 
 const router = express.Router();
 
 // POST /api/auth/register
-router.post('/register', async (req, res) => {
+router.post('/register', validateBody(registerBodySchema), async (req, res) => {
   try {
     const { email, password, name } = req.body;
-
-    if (!email || !email.trim()) {
-      return res.status(400).json({ error: 'Email is required' });
-    }
-    if (!password || password.length < 6) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters' });
-    }
 
     const existing = await prisma.user.findUnique({
       where: { email: email.toLowerCase() },
@@ -51,13 +46,9 @@ router.post('/register', async (req, res) => {
 });
 
 // POST /api/auth/login
-router.post('/login', loginLimiter, async (req, res) => {
+router.post('/login', loginLimiter, validateBody(loginBodySchema), async (req, res) => {
   try {
     const { email, password } = req.body;
-
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email and password are required' });
-    }
 
     const user = await prisma.user.findUnique({
       where: { email: email.toLowerCase() },

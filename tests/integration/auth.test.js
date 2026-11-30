@@ -1,9 +1,19 @@
-import {afterAll, expect, it} from 'vitest'; 
+import {afterAll, afterEach, beforeEach, expect, it} from 'vitest';
 import request from 'supertest'; 
 import { prisma } from '../../lib/prisma.js';
 import app from '../../index.js'; 
+import { loginLimiter } from '../../middleware/rateLimiters.js';
 
 const testEmail = 'auth-test@example.com'; 
+const testClientIp = '::ffff:127.0.0.1';
+
+beforeEach(() => {
+    loginLimiter.resetKey(testClientIp);
+});
+
+afterEach(() => {
+    loginLimiter.resetKey(testClientIp);
+});
 
 afterAll(async () => {
     // delete test user from db after tests complete
