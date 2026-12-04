@@ -6,9 +6,40 @@ import { validateBody } from '../middleware/validateBody.js';
 import { createClothingBodySchema, updateClothingBodySchema } from '../lib/validationSchemas.js';
 
 const router = express.Router();
+const DEFAULT_CATEGORIES = [
+  'Accessories',
+  'Bottoms',
+  'Dresses',
+  'Outerwear',
+  'Shoes',
+  'Tops',
+  'Uncategorized',
+];
 
 // All routes here require auth
 router.use(requireAuth);
+
+router.get('/categories', async (req, res) => {
+  try {
+    await Promise.all(
+      DEFAULT_CATEGORIES.map((name) =>
+        prisma.category.upsert({
+          where: { name },
+          update: {},
+          create: { name },
+        })
+      )
+    );
+
+    const categories = await prisma.category.findMany({
+      orderBy: { name: 'asc' },
+    });
+    res.json(categories);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to load clothing categories' });
+  }
+});
 
 // GET /api/clothing
 // Gets all clothing items for the logged-in user

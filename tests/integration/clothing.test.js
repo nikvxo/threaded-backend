@@ -57,6 +57,18 @@ afterAll(async () => {
 });
 
 describe('Clothing Routes', () => {
+  it('returns the available categories for authenticated users', async () => {
+    const res = await request(app)
+      .get('/api/clothing/categories')
+      .set('Authorization', `Bearer ${testUser1Token}`)
+      .expect(200);
+
+    expect(res.body.map((category) => category.name)).toEqual(
+      expect.arrayContaining(['Accessories', 'Bottoms', 'Dresses', 'Outerwear', 'Shoes', 'Tops', 'Uncategorized'])
+    );
+    expect(res.body).toEqual([...res.body].sort((a, b) => a.name.localeCompare(b.name)));
+  });
+
   it('should get all clothing items for logged-in user', async () => {
     const res = await request(app)
       .get('/api/clothing')
@@ -164,6 +176,9 @@ describe('Clothing Routes', () => {
   it('should return 401 when accessing without token', async () => {
     await request(app)
       .get('/api/clothing')
+      .expect(401);
+    await request(app)
+      .get('/api/clothing/categories')
       .expect(401);
   });
 });
