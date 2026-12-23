@@ -17,17 +17,34 @@ router.use(requireAuth);
  * @param {number} userId - The ID of the user.
  * @returns {Promise<Array<{id: number}>>} - An array of objects to be used in a Prisma connect query.
  */
-const findOrCreateItems = async (itemNames, userId) => {
+const findOrCreateItems = async (itemNames, itemCategories, userId) => {
   const itemConnects = [];
+  const categoriesByName = new Map(
+    (itemCategories || []).map((item) => [item.name.toLowerCase(), item.categoryId])
+  );
 
-  // Ensure we have a default category to assign to new items.
-  const category = await prisma.category.upsert({
+  const defaultCategory = await prisma.category.upsert({
     where: { name: 'Uncategorized' },
     update: {},
     create: { name: 'Uncategorized' },
   });
 
   for (const name of itemNames) {
+    const requestedCategoryId = categoriesByName.get(name.toLowerCase());
+    let categoryId = requestedCategoryId || defaultCategory.id;
+
+    if (requestedCategoryId) {
+      const category = await prisma.category.findUnique({
+        where: { id: requestedCategoryId },
+      });
+      if (!category) {
+        const error = new Error('Category not found');
+        error.status = 400;
+        throw error;
+      }
+      categoryId = category.id;
+    }
+
     let item = await prisma.clothingItem.findFirst({
       where: { name, userId },
     });
@@ -37,8 +54,13 @@ const findOrCreateItems = async (itemNames, userId) => {
         data: {
           name,
           userId,
-          categoryId: category.id,
+          categoryId,
         },
+      });
+    } else if (requestedCategoryId && item.categoryId !== categoryId) {
+      item = await prisma.clothingItem.update({
+        where: { id: item.id },
+        data: { categoryId },
       });
     }
     itemConnects.push({ id: item.id });
@@ -67,10 +89,10 @@ router.get('/', async (req, res) => {
 // POST /api/outfits
 router.post('/', validateBody(createOutfitBodySchema), async (req, res) => {
   try {
-    const { title, imageUrl, wornOn, itemNames } = req.body;
+    const { title, imageUrl, wornOn, itemNames, itemCategories } = req.body;
 
     // Use our helper to get the IDs of the items, creating them if necessary
-    const itemConnects = await findOrCreateItems(itemNames || [], req.user.id);
+    const itemConnects = await findOrCreateItems(itemNames || [], itemCategories, req.user.id);
 
     const created = await prisma.outfit.create({
       data: {
@@ -89,6 +111,9 @@ router.post('/', validateBody(createOutfitBodySchema), async (req, res) => {
 
     res.status(201).json(created);
   } catch (err) {
+    if (err.status) {
+      return res.status(err.status).json({ error: err.message });
+    }
     console.error(err);
     res.status(500).json({ error: 'Failed to create outfit' });
   }
@@ -98,7 +123,7 @@ router.post('/', validateBody(createOutfitBodySchema), async (req, res) => {
 router.put('/:id', validateBody(updateOutfitBodySchema), async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const { title, imageUrl, wornOn, itemNames } = req.body;
+    const { title, imageUrl, wornOn, itemNames, itemCategories } = req.body;
 
     if (!Number.isInteger(id)) {
       return res.status(400).json({ error: 'Invalid id' });
@@ -112,7 +137,7 @@ router.put('/:id', validateBody(updateOutfitBodySchema), async (req, res) => {
     }
 
     // Use our helper to get the IDs of the items for the update
-    const itemConnects = await findOrCreateItems(itemNames || [], req.user.id);
+    const itemConnects = await findOrCreateItems(itemNames || [], itemCategories, req.user.id);
 
     const updated = await prisma.outfit.update({
       where: { id },
@@ -132,6 +157,9 @@ router.put('/:id', validateBody(updateOutfitBodySchema), async (req, res) => {
 
     res.json(updated);
   } catch (err) {
+    if (err.status) {
+      return res.status(err.status).json({ error: err.message });
+    }
     if (err.code === 'P2025') {
       return res.status(404).json({ error: 'Outfit not found' });
     }

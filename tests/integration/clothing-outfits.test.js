@@ -76,16 +76,35 @@ describe('protected clothing and outfit endpoints', () => {
       .expect(204);
   });
 
-  it('creates, lists, updates, and deletes an outfit with tagged items', async () => {
+  it('creates, lists, updates, and deletes an outfit with categorized tagged items', async () => {
     const createResponse = await request(app)
       .post('/api/outfits')
       .set('Authorization', `Bearer ${authToken}`)
-      .send({ title: 'Weekend Outfit', itemNames: ['White T-Shirt', 'Black Jeans'] })
+      .send({
+        title: 'Weekend Outfit',
+        itemNames: ['White T-Shirt', 'Black Jeans'],
+        itemCategories: [
+          { name: 'White T-Shirt', categoryId },
+          { name: 'Black Jeans', categoryId },
+        ],
+      })
       .expect(201);
 
     outfitId = createResponse.body.id;
     expect(createResponse.body.title).toBe('Weekend Outfit');
     expect(createResponse.body.items).toHaveLength(2);
+
+    const clothingItems = await request(app)
+      .get('/api/clothing')
+      .set('Authorization', `Bearer ${authToken}`)
+      .expect(200);
+
+    expect(clothingItems.body).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'White T-Shirt', categoryId }),
+        expect.objectContaining({ name: 'Black Jeans', categoryId }),
+      ])
+    );
 
     const listResponse = await request(app)
       .get('/api/outfits')
