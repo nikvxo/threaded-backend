@@ -28,7 +28,7 @@ jobs:
 
     env:
       DATABASE_URL: postgresql://threaded:pass@localhost:5432/threaded
-      JWT_SECRET: dev-secret-123456
+      JWT_SECRET: ci-only-test-secret-not-for-deployment-123456
       AWS_ACCESS_KEY_ID: test-key
       AWS_SECRET_ACCESS_KEY: test-secret
       AWS_REGION: us-west-1

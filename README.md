@@ -97,9 +97,13 @@ POST /api/upload - Upload image to S3 (returns imageUrl)
 3. **Configure environment variables**
    
    Create a `.env` file:
+
+   Generate a random JWT secret with `openssl rand -base64 32` and use its output for `JWT_SECRET`.
+   The server rejects secrets shorter than 32 characters.
+
    ```env
    DATABASE_URL="postgresql://user:password@localhost:5432/threaded?sslmode=require"
-   JWT_SECRET="your-secret-key"
+   JWT_SECRET=""
    AWS_ACCESS_KEY_ID="your-aws-access-key"
    AWS_SECRET_ACCESS_KEY="your-aws-secret-key"
    AWS_REGION="us-west-1"

@@ -136,20 +136,20 @@ router.put('/:id', validateBody(updateOutfitBodySchema), async (req, res) => {
       return res.status(404).json({ error: 'Outfit not found' });
     }
 
-    // Use our helper to get the IDs of the items for the update
-    const itemConnects = await findOrCreateItems(itemNames || [], itemCategories, req.user.id);
+    const data = {
+      title,
+      imageUrl: typeof imageUrl === 'string' ? imageUrl : existing.imageUrl,
+      wornOn: wornOn ? new Date(wornOn) : existing.wornOn,
+    };
+
+    if (itemNames !== undefined) {
+      const itemConnects = await findOrCreateItems(itemNames, itemCategories, req.user.id);
+      data.items = { set: itemConnects };
+    }
 
     const updated = await prisma.outfit.update({
       where: { id },
-      data: {
-        title,
-        imageUrl: typeof imageUrl === 'string' ? imageUrl : existing.imageUrl,
-        wornOn: wornOn ? new Date(wornOn) : existing.wornOn,
-        items: {
-          // Replace the old list of items with the new one
-          set: itemConnects,
-        },
-      },
+      data,
       include: {
         items: true,
       },

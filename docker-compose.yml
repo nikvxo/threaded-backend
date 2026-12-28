@@ -17,7 +17,7 @@ services:
       - db
     environment:
       DATABASE_URL: "postgresql://threaded:pass@db:5432/threaded"
-      JWT_SECRET: "dev-secret-123456"
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET to a random value generated with openssl rand -base64 32}"
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
       AWS_REGION: ${AWS_REGION}

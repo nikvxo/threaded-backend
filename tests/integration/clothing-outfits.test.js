@@ -118,11 +118,30 @@ describe('protected clothing and outfit endpoints', () => {
     await request(app)
       .put(`/api/outfits/${outfitId}`)
       .set('Authorization', `Bearer ${authToken}`)
+      .send({ title: 'Renamed Weekend Outfit' })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.title).toBe('Renamed Weekend Outfit');
+        expect(body.items).toHaveLength(2);
+      });
+
+    await request(app)
+      .put(`/api/outfits/${outfitId}`)
+      .set('Authorization', `Bearer ${authToken}`)
       .send({ title: 'Updated Weekend Outfit', itemNames: ['White T-Shirt'] })
       .expect(200)
       .expect(({ body }) => {
         expect(body.title).toBe('Updated Weekend Outfit');
         expect(body.items).toHaveLength(1);
+      });
+
+    await request(app)
+      .put(`/api/outfits/${outfitId}`)
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({ title: 'Weekend Outfit Without Items', itemNames: [] })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.items).toHaveLength(0);
       });
 
     await request(app)
