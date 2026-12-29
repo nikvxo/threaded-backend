@@ -1,5 +1,8 @@
 export function errorHandler(err, req, res, next) {
-  const statusCode = err.statusCode || err.status || 500;
+  const statusCode =
+    err.code === 'LIMIT_FILE_SIZE'
+      ? 413
+      : err.statusCode || err.status || 500;
   const message = err.message || 'Internal server error';
 
   if (process.env.NODE_ENV !== 'test') {

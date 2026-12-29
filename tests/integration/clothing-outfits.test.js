@@ -4,7 +4,9 @@ import app from '../../index.js';
 import { prisma } from '../../lib/prisma.js';
 
 const testEmail = `clothing-outfits-${Date.now()}@example.com`;
+const otherTestEmail = `clothing-outfits-other-${Date.now()}@example.com`;
 let authToken;
+let otherAuthToken;
 let userId;
 let categoryId;
 let clothingItemId;
@@ -23,6 +25,12 @@ beforeAll(async () => {
   authToken = registerResponse.body.token;
   userId = registerResponse.body.user.id;
 
+  const otherRegisterResponse = await request(app)
+    .post('/api/auth/register')
+    .send({ email: otherTestEmail, password: 'password123' })
+    .expect(201);
+  otherAuthToken = otherRegisterResponse.body.token;
+
   const category = await prisma.category.create({
     data: { name: `Test Category ${Date.now()}` },
   });
@@ -30,7 +38,9 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await prisma.user.deleteMany({ where: { id: userId } });
+  await prisma.user.deleteMany({
+    where: { email: { in: [testEmail, otherTestEmail] } },
+  });
   await prisma.category.deleteMany({ where: { id: categoryId } });
   await prisma.$disconnect();
 });
@@ -71,7 +81,88 @@ describe('protected clothing and outfit endpoints', () => {
       });
 
     await request(app)
+      .put(`/api/clothing/${clothingItemId}`)
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({ imageUrl: null })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.imageUrl).toBeNull();
+      });
+
+    await request(app)
       .delete(`/api/clothing/${clothingItemId}`)
+      .set('Authorization', `Bearer ${authToken}`)
+      .expect(204);
+  });
+
+  it('does not allow another user to update or delete an outfit', async () => {
+    const createResponse = await request(app)
+      .post('/api/outfits')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({ title: 'Private Outfit', itemNames: [] })
+      .expect(201);
+
+    await request(app)
+      .put(`/api/outfits/${createResponse.body.id}`)
+      .set('Authorization', `Bearer ${otherAuthToken}`)
+      .send({ title: 'Changed by another user' })
+      .expect(404);
+
+    await request(app)
+      .delete(`/api/outfits/${createResponse.body.id}`)
+      .set('Authorization', `Bearer ${otherAuthToken}`)
+      .expect(404);
+
+    await request(app)
+      .delete(`/api/outfits/${createResponse.body.id}`)
+      .set('Authorization', `Bearer ${authToken}`)
+      .expect(204);
+  });
+
+  it('rolls back clothing items when outfit creation fails after tagging begins', async () => {
+    const firstItemName = `Rollback Shirt ${Date.now()}`;
+
+    await request(app)
+      .post('/api/outfits')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({
+        title: 'Outfit that should roll back',
+        itemNames: [firstItemName, 'Invalid Category Item'],
+        itemCategories: [
+          { name: 'Invalid Category Item', categoryId: 999999 },
+        ],
+      })
+      .expect(400);
+
+    const clothing = await request(app)
+      .get('/api/clothing')
+      .set('Authorization', `Bearer ${authToken}`)
+      .expect(200);
+    expect(clothing.body.some((item) => item.name === firstItemName)).toBe(false);
+  });
+
+  it('clears an outfit image when imageUrl is null', async () => {
+    const createResponse = await request(app)
+      .post('/api/outfits')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({
+        title: 'Outfit with image',
+        imageUrl: 'https://example.com/outfit.jpg',
+        itemNames: [],
+      })
+      .expect(201);
+
+    await request(app)
+      .put(`/api/outfits/${createResponse.body.id}`)
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({ title: 'Outfit without image', imageUrl: null })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.imageUrl).toBe('');
+      });
+
+    await request(app)
+      .delete(`/api/outfits/${createResponse.body.id}`)
       .set('Authorization', `Bearer ${authToken}`)
       .expect(204);
   });

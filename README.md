@@ -122,6 +122,24 @@ POST /api/upload - Upload image to S3 (returns imageUrl)
    
    Server runs at `http://localhost:3000`
 
+### Docker Compose database
+
+The Compose app waits for PostgreSQL to become healthy but does not mutate the database schema on startup. Apply migrations from the host, then start the app:
+
+```bash
+docker compose up -d db
+DATABASE_URL="postgresql://threaded:pass@localhost:5432/threaded" npm run db:migrate:deploy
+docker compose up app
+```
+
+If the existing local database was initialized with `prisma db push` and has no migration history, use a disposable database for the first migration run. `npm run db:destroy` deletes the Compose database volume and all data; back up anything important first. `npm run db:down` only stops containers and preserves the volume.
+
+`npm run test:local` starts the database, applies checked-in migrations, and runs tests once. It leaves the database container and volume intact.
+
+### Production migrations
+
+Run `npm run db:migrate:deploy` with the deployment's `DATABASE_URL` as a release/pre-deploy step before starting the new application version. Run it from a release environment with the Prisma CLI installed; the production Docker image intentionally omits development dependencies. Do not use `prisma db push` against production. The repositories do not include provider-specific release configuration, so configure this command in the hosting platform.
+
 ## Authentication
 
 Protected routes require a JWT token in the Authorization header:
@@ -129,6 +147,10 @@ Protected routes require a JWT token in the Authorization header:
 ```
 Authorization: Bearer <your-jwt-token>
 ```
+
+The frontend persists this bearer token in `localStorage`; scripts running in the frontend origin can access it, so prevent cross-site scripting and consider the token-storage tradeoff when changing the threat model. Tokens expire after seven days, and the frontend clears its session when an authenticated request receives `401`. Login attempts are limited to 10 per 15 minutes by default using an in-memory, per-process limiter. `AUTH_RATE_LIMIT_WINDOW_MS` and `AUTH_RATE_LIMIT_MAX` configure it; this limiter is not shared across multiple app instances.
+
+New uploaded image keys are scoped under the authenticated user's ID. Failed outfit saves ask the API to remove their unattached upload, and replacing/deleting a clothing or outfit image removes it from S3 only when no database record references it. Cleanup failures after a record mutation are logged; images uploaded before this behavior was added are not retroactively cleaned up. The S3 IAM policy needs `s3:PutObject` and `s3:DeleteObject` access to the `uploads/` prefix.
 
 ## Project Structure
 
@@ -139,7 +161,8 @@ threaded-backend/
 ├── lib/             # Prisma client and utilities
 ├── prisma/          # Database schema and migrations
 ├── generated/       # Generated Prisma client
-└── index.js         # Express app entry point
+├── index.js         # Express app configuration
+└── server.js        # HTTP server startup and graceful shutdown
 ```
 
 ## Deployment

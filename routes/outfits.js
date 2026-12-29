@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma.js';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { validateBody } from '../middleware/validateBody.js';
 import { createOutfitBodySchema, updateOutfitBodySchema } from '../lib/validationSchemas.js';
+import { cleanupImageAfterRecordChange } from '../lib/imageStorage.js';
 
 const router = express.Router();
 
@@ -17,13 +18,13 @@ router.use(requireAuth);
  * @param {number} userId - The ID of the user.
  * @returns {Promise<Array<{id: number}>>} - An array of objects to be used in a Prisma connect query.
  */
-const findOrCreateItems = async (itemNames, itemCategories, userId) => {
+const findOrCreateItems = async (itemNames, itemCategories, userId, client) => {
   const itemConnects = [];
   const categoriesByName = new Map(
     (itemCategories || []).map((item) => [item.name.toLowerCase(), item.categoryId])
   );
 
-  const defaultCategory = await prisma.category.upsert({
+  const defaultCategory = await client.category.upsert({
     where: { name: 'Uncategorized' },
     update: {},
     create: { name: 'Uncategorized' },
@@ -34,7 +35,7 @@ const findOrCreateItems = async (itemNames, itemCategories, userId) => {
     let categoryId = requestedCategoryId || defaultCategory.id;
 
     if (requestedCategoryId) {
-      const category = await prisma.category.findUnique({
+      const category = await client.category.findUnique({
         where: { id: requestedCategoryId },
       });
       if (!category) {
@@ -45,12 +46,12 @@ const findOrCreateItems = async (itemNames, itemCategories, userId) => {
       categoryId = category.id;
     }
 
-    let item = await prisma.clothingItem.findFirst({
+    let item = await client.clothingItem.findFirst({
       where: { name, userId },
     });
 
     if (!item) {
-      item = await prisma.clothingItem.create({
+      item = await client.clothingItem.create({
         data: {
           name,
           userId,
@@ -58,7 +59,7 @@ const findOrCreateItems = async (itemNames, itemCategories, userId) => {
         },
       });
     } else if (requestedCategoryId && item.categoryId !== categoryId) {
-      item = await prisma.clothingItem.update({
+      item = await client.clothingItem.update({
         where: { id: item.id },
         data: { categoryId },
       });
@@ -91,22 +92,28 @@ router.post('/', validateBody(createOutfitBodySchema), async (req, res) => {
   try {
     const { title, imageUrl, wornOn, itemNames, itemCategories } = req.body;
 
-    // Use our helper to get the IDs of the items, creating them if necessary
-    const itemConnects = await findOrCreateItems(itemNames || [], itemCategories, req.user.id);
+    const created = await prisma.$transaction(async (tx) => {
+      const itemConnects = await findOrCreateItems(
+        itemNames || [],
+        itemCategories,
+        req.user.id,
+        tx
+      );
 
-    const created = await prisma.outfit.create({
-      data: {
-        title,
-        imageUrl: typeof imageUrl === 'string' ? imageUrl : '',
-        wornOn: wornOn ? new Date(wornOn) : new Date(),
-        userId: req.user.id,
-        items: {
-          connect: itemConnects, // Connect the outfit to the clothing items
+      return tx.outfit.create({
+        data: {
+          title,
+          imageUrl: typeof imageUrl === 'string' ? imageUrl : '',
+          wornOn: wornOn ? new Date(wornOn) : new Date(),
+          userId: req.user.id,
+          items: {
+            connect: itemConnects,
+          },
         },
-      },
-      include: {
-        items: true,
-      },
+        include: {
+          items: true,
+        },
+      });
     });
 
     res.status(201).json(created);
@@ -128,32 +135,50 @@ router.put('/:id', validateBody(updateOutfitBodySchema), async (req, res) => {
     if (!Number.isInteger(id)) {
       return res.status(400).json({ error: 'Invalid id' });
     }
-    // Ensure ownership
-    const existing = await prisma.outfit.findFirst({
-      where: { id, userId: req.user.id },
+    const { updated, previousImageUrl } = await prisma.$transaction(async (tx) => {
+      const existing = await tx.outfit.findFirst({
+        where: { id, userId: req.user.id },
+      });
+      if (!existing) {
+        const error = new Error('Outfit not found');
+        error.status = 404;
+        throw error;
+      }
+
+      const data = {
+        title,
+        imageUrl: imageUrl === null
+          ? ''
+          : typeof imageUrl === 'string'
+            ? imageUrl
+            : existing.imageUrl,
+        wornOn: wornOn ? new Date(wornOn) : existing.wornOn,
+      };
+
+      if (itemNames !== undefined) {
+        const itemConnects = await findOrCreateItems(
+          itemNames,
+          itemCategories,
+          req.user.id,
+          tx
+        );
+        data.items = { set: itemConnects };
+      }
+
+      const updated = await tx.outfit.update({
+        where: { id },
+        data,
+        include: {
+          items: true,
+        },
+      });
+
+      return { updated, previousImageUrl: existing.imageUrl };
     });
-    if (!existing) {
-      return res.status(404).json({ error: 'Outfit not found' });
+
+    if (previousImageUrl !== updated.imageUrl) {
+      await cleanupImageAfterRecordChange(previousImageUrl, req.user.id);
     }
-
-    const data = {
-      title,
-      imageUrl: typeof imageUrl === 'string' ? imageUrl : existing.imageUrl,
-      wornOn: wornOn ? new Date(wornOn) : existing.wornOn,
-    };
-
-    if (itemNames !== undefined) {
-      const itemConnects = await findOrCreateItems(itemNames, itemCategories, req.user.id);
-      data.items = { set: itemConnects };
-    }
-
-    const updated = await prisma.outfit.update({
-      where: { id },
-      data,
-      include: {
-        items: true,
-      },
-    });
 
     res.json(updated);
   } catch (err) {
@@ -176,20 +201,26 @@ router.delete('/:id', async (req, res) => {
       return res.status(400).json({ error: 'Invalid id' });
     }
 
-    // Ensure ownership before deleting
-    const existing = await prisma.outfit.findFirst({
-      where: { id, userId: req.user.id },
-    });
-    if (!existing) {
-      return res.status(404).json({ error: 'Outfit not found' });
-    }
+    const deleted = await prisma.$transaction(async (tx) => {
+      const existing = await tx.outfit.findFirst({
+        where: { id, userId: req.user.id },
+      });
+      if (!existing) {
+        const error = new Error('Outfit not found');
+        error.status = 404;
+        throw error;
+      }
 
-    await prisma.outfit.delete({
-      where: { id },
+      await tx.outfit.delete({ where: { id } });
+      return existing;
     });
 
+    await cleanupImageAfterRecordChange(deleted.imageUrl, req.user.id);
     res.status(204).send(); // Send a 204 No Content response for successful deletion
   } catch (err) {
+    if (err.status) {
+      return res.status(err.status).json({ error: err.message });
+    }
     if (err.code === 'P2025') {
       return res.status(404).json({ error: 'Outfit not found' });
     }

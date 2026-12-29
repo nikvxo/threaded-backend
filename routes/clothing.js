@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma.js';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { validateBody } from '../middleware/validateBody.js';
 import { createClothingBodySchema, updateClothingBodySchema } from '../lib/validationSchemas.js';
+import { cleanupImageAfterRecordChange } from '../lib/imageStorage.js';
 
 const router = express.Router();
 const DEFAULT_CATEGORIES = [
@@ -111,7 +112,7 @@ router.put('/:id', validateBody(updateClothingBodySchema), async (req, res) => {
 
     const dataToUpdate = {};
     if (name) dataToUpdate.name = name;
-    if (typeof imageUrl === 'string') dataToUpdate.imageUrl = imageUrl;
+    if (imageUrl !== undefined) dataToUpdate.imageUrl = imageUrl;
     if (categoryId && Number.isInteger(categoryId)) {
       // Optional: Check if category exists
       const categoryExists = await prisma.category.findUnique({ where: { id: categoryId } });
@@ -128,6 +129,10 @@ router.put('/:id', validateBody(updateClothingBodySchema), async (req, res) => {
         category: true,
       },
     });
+
+    if (imageUrl !== undefined && imageUrl !== existing.imageUrl) {
+      await cleanupImageAfterRecordChange(existing.imageUrl, req.user.id);
+    }
 
     res.json(updatedItem);
   } catch (err) {
@@ -156,10 +161,9 @@ router.delete('/:id', async (req, res) => {
       return res.status(404).json({ error: 'Clothing item not found' });
     }
 
-    await prisma.clothingItem.delete({
-      where: { id },
-    });
+    await prisma.clothingItem.delete({ where: { id } });
 
+    await cleanupImageAfterRecordChange(existing.imageUrl, req.user.id);
     res.status(204).send();
   } catch (err) {
     if (err.code === 'P2025') {

@@ -5,7 +5,7 @@ import app from '../../index.js';
 import { loginLimiter } from '../../middleware/rateLimiters.js';
 
 const testEmail = 'auth-test@example.com'; 
-const testClientIp = '::ffff:127.0.0.1';
+const testClientIp = '127.0.0.1';
 
 beforeEach(() => {
     loginLimiter.resetKey(testClientIp);
@@ -56,6 +56,13 @@ it('should login an existing user and return a token', async () => {
         .set('Authorization', `Bearer ${response.body.token}`)
         .expect(200); 
     expect(me.body.user.email).toBe(testEmail); 
+});
+
+it('rejects malformed bearer tokens', async () => {
+    await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', 'Bearer malformed-token')
+        .expect(401);
 });
 
 it('should rate limit repeated login attempts', async () => {

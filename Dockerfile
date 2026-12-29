@@ -22,6 +22,7 @@ RUN npm ci --production
 
 # Copy only runtime files and the generated Prisma client.
 COPY --from=builder /app/index.js ./index.js
+COPY --from=builder /app/server.js ./server.js
 COPY --from=builder /app/lib ./lib
 COPY --from=builder /app/middleware ./middleware
 COPY --from=builder /app/routes ./routes
@@ -29,4 +30,4 @@ COPY --from=builder /app/generated/prisma ./generated/prisma
 
 ENV NODE_ENV=production
 EXPOSE 3000
-CMD ["node", "index.js"]
+CMD ["node", "server.js"]

@@ -1,24 +1,22 @@
 import express from 'express';
 import multer from 'multer';
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { requireAuth } from '../middleware/requireAuth.js';
-import crypto from 'crypto';
-import { config } from '../lib/config.js';
 import { detectImageType } from '../lib/imageValidation.js';
+import { config } from '../lib/config.js';
+import {
+  createImageKey,
+  deleteImageIfUnreferenced,
+  getImageUrl,
+  s3Client,
+} from '../lib/imageStorage.js';
+import { validateBody } from '../middleware/validateBody.js';
+import { deleteUploadBodySchema } from '../lib/validationSchemas.js';
 
 const router = express.Router();
 
 // All routes here require auth
 router.use(requireAuth);
-
-// Configure S3 client
-const s3Client = new S3Client({
-  region: config.aws.region,
-  credentials: {
-    accessKeyId: config.aws.accessKeyId,
-    secretAccessKey: config.aws.secretAccessKey,
-  },
-});
 
 // Configure multer to store files in memory
 const upload = multer({ 
@@ -39,8 +37,7 @@ router.post('/', upload.single('image'), async (req, res) => {
       return res.status(415).send({ error: 'Only PNG, JPEG, and GIF images are supported.' });
     }
 
-    const fileName = `${crypto.randomBytes(16).toString('hex')}${imageType.extension}`;
-    const key = `uploads/${fileName}`;
+    const key = createImageKey(req.user.id, imageType.extension);
 
     const command = new PutObjectCommand({
       Bucket: config.aws.bucket,
@@ -51,12 +48,27 @@ router.post('/', upload.single('image'), async (req, res) => {
 
     await s3Client.send(command);
 
-    const imageUrl = `https://${config.aws.bucket}.s3.${config.aws.region}.amazonaws.com/${key}`;
-
-    res.status(201).send({ imageUrl });
+    res.status(201).send({ imageUrl: getImageUrl(key) });
   } catch (error) {
     console.error('S3 upload error:', error);
     res.status(500).send({ error: 'Failed to upload image' });
+  }
+});
+
+router.delete('/', validateBody(deleteUploadBodySchema), async (req, res) => {
+  try {
+    const result = await deleteImageIfUnreferenced(req.body.imageUrl, req.user.id);
+    if (result === 'not_owned') {
+      return res.status(404).json({ error: 'Image not found' });
+    }
+    if (result === 'referenced') {
+      return res.status(409).json({ error: 'Image is still in use' });
+    }
+
+    res.status(204).send();
+  } catch (error) {
+    console.error('S3 image cleanup error:', error);
+    res.status(500).send({ error: 'Failed to clean up image' });
   }
 });
 
