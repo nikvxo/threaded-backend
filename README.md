@@ -46,8 +46,7 @@ DELETE /api/clothing/:id - Delete clothing item
 
 ### Outfits (Protected)
 ```
-GET    /api/outfits     - Get all outfits
-GET    /api/outfits/:id - Get specific outfit with items
+GET    /api/outfits     - Get all outfits with items
 POST   /api/outfits     - Create new outfit
 PUT    /api/outfits/:id - Update outfit
 DELETE /api/outfits/:id - Delete outfit
@@ -77,7 +76,7 @@ POST /api/upload - Upload image to S3 (returns imageUrl)
 ## Local Development
 
 ### Prerequisites
-- Node.js v18+
+- Node.js v20.19+
 - PostgreSQL database
 - AWS account with S3 bucket
 
@@ -164,8 +163,8 @@ The application is deployed on Render with:
 ## Future Enhancements
 
 - Category filtering and search
-- Unit and integration tests
-- Rate limiting and security headers
+- Additional edge-case and upload tests
+- Distributed rate limiting and additional security hardening
 - Outfit recommendations based on weather
 - Image optimization and caching
 

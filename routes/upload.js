@@ -3,8 +3,8 @@ import multer from 'multer';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { requireAuth } from '../middleware/requireAuth.js';
 import crypto from 'crypto';
-import path from 'path';
 import { config } from '../lib/config.js';
+import { detectImageType } from '../lib/imageValidation.js';
 
 const router = express.Router();
 
@@ -34,15 +34,19 @@ router.post('/', upload.single('image'), async (req, res) => {
       return res.status(400).send({ error: 'No file uploaded.' });
     }
 
-    const fileExtension = path.extname(req.file.originalname);
-    const fileName = `${crypto.randomBytes(16).toString('hex')}${fileExtension}`;
+    const imageType = detectImageType(req.file.buffer);
+    if (!imageType) {
+      return res.status(415).send({ error: 'Only PNG, JPEG, and GIF images are supported.' });
+    }
+
+    const fileName = `${crypto.randomBytes(16).toString('hex')}${imageType.extension}`;
     const key = `uploads/${fileName}`;
 
     const command = new PutObjectCommand({
       Bucket: config.aws.bucket,
       Key: key,
       Body: req.file.buffer,
-      ContentType: req.file.mimetype,
+      ContentType: imageType.mimeType,
     });
 
     await s3Client.send(command);

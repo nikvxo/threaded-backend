@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+node_modules
+generated/prisma
+tests
+coverage
+dist
+.vite
+*.log
