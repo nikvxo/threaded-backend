@@ -32,9 +32,8 @@ router.get('/categories', async (req, res) => {
       )
     );
 
-    const categories = await prisma.category.findMany({
-      orderBy: { name: 'asc' },
-    });
+    const categories = await prisma.category.findMany();
+    categories.sort((a, b) => a.name.localeCompare(b.name));
     res.json(categories);
   } catch (err) {
     console.error(err);
