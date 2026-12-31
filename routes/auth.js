@@ -40,6 +40,9 @@ router.post('/register', validateBody(registerBodySchema), async (req, res) => {
       token,
     });
   } catch (err) {
+    if (err.code === 'P2002') {
+      return res.status(409).json({ error: 'Email already in use' });
+    }
     console.error('Register error', err);
     res.status(500).json({ error: 'Failed to register' });
   }

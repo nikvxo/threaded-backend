@@ -5,6 +5,7 @@ import app from '../../index.js';
 import { loginLimiter } from '../../middleware/rateLimiters.js';
 
 const testEmail = 'auth-test@example.com'; 
+const concurrentTestEmail = `auth-concurrent-${Date.now()}@example.com`;
 const testClientIp = '127.0.0.1';
 
 beforeEach(() => {
@@ -18,7 +19,7 @@ afterEach(() => {
 afterAll(async () => {
     // delete test user from db after tests complete
     await prisma.user.deleteMany({
-        where: { email: testEmail },
+        where: { email: { in: [testEmail, concurrentTestEmail] } },
     });
     await prisma.$disconnect(); 
 }); 
@@ -39,6 +40,21 @@ it('should register a new user and return token', async () => {
      });
     expect(response.body.user.passwordHash).toBeUndefined();
     expect(response.body.token).toBeTypeOf('string');
+});
+
+it('returns a conflict when concurrent registrations use the same email', async () => {
+    const responses = await Promise.all(
+        Array.from({ length: 2 }, () =>
+            request(app)
+                .post('/api/auth/register')
+                .send({ email: concurrentTestEmail, password: 'password123' })
+        )
+    );
+
+    expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
+    expect(responses.find((response) => response.status === 409).body).toEqual({
+        error: 'Email already in use',
+    });
 });
 
 it('should login an existing user and return a token', async () => {
